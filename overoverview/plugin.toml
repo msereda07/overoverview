@@ -1,6 +1,6 @@
 id = "msereda07/overoverview"
 name = "OverOverview"
-version = "1.1.2"
+version = "1.2.0"
 plugin_api = 25
 author = "msereda07"
 license = "MIT"
@@ -72,6 +72,16 @@ default = 500
 min = 0
 max = 1000
 step = 50
+
+[[setting]]
+key = "animation_speed"
+type = "double"
+label_key = "settings.animation_speed.label"
+description_key = "settings.animation_speed.description"
+default = 1.0
+min = 0.25
+max = 4.0
+step = 0.05
 
 [[service]]
 id = "service"

@@ -43,6 +43,8 @@
 #define OMEGA_FADE 45.0 // cross-fade and hover speed
 #define ROW_GAP 0.1     // Umbriel's kPreviewRowGapFraction
 #define TAKE_OVER 0.07   // seconds to fade over Umbriel's overview before leaving it behind
+// ponytail: seconds Umbriel's own slide below takes to finish, for springs near omega 22; read its [animation] if others show
+#define SETTLE 0.45
 #define DRAG_THRESHOLD 8.0
 #define MARGIN 24.0
 #define XR24 0x34325258 // DRM_FORMAT_XRGB8888
@@ -134,7 +136,7 @@ typedef struct {
 // Options
 static Outside opt_outside = OUTSIDE_LAST;
 static bool opt_grid; // otherwise one vertical column, like Umbriel's own workspaces
-static double opt_double_tap = 0.5, opt_padding = 16, opt_corner;
+static double opt_double_tap = 0.5, opt_padding = 16, opt_corner, opt_speed = 1;
 static bool opt_numbers = true, opt_titles = true, opt_icons = true;
 static const char *opt_font = "sans-serif";
 
@@ -205,7 +207,7 @@ static Ws *anchor; // the workspace the desktop and overview views are centered 
 static Spring fade;   // the finished picture
 static Spring chrome; // from the desktop's arrangement (0) to the map's (1)
 static Spring tint;   // from the bare desktop (0) to the overview's dimmed background (1)
-static double last_draw, first_drawn, first_draw_deadline, warm_until;
+static double last_draw, first_drawn, first_draw_deadline, warm_until, left_at;
 static double overview_zoom = 0.5;
 static bool overview_open, overview_known, overview_awaited; // awaited: a change of ours that is not reported yet
 static double overview_changed_at, overview_from; // when the overview last turned around, and from what progress
@@ -1118,7 +1120,9 @@ static void on_frame_done(void *data, struct wl_callback *cb, uint32_t time) {
     return;
   }
   // Landed, give or take a pixel. Captures lose a window's translucency, so ease into the real thing.
-  if (leaving && !spring_moving(&anchor->x, 1) && !spring_moving(&anchor->y, 1) && !spring_moving(&anchor->s, 1 / anchor->w)) land();
+  if (leaving && now() - left_at > SETTLE && !spring_moving(&anchor->x, 1) && !spring_moving(&anchor->y, 1)
+      && !spring_moving(&anchor->s, 1 / anchor->w))
+    land();
   if (dirty || leaving || taking_over || animating()) request_draw();
 }
 static const struct wl_callback_listener frame_done_listener = {.done = on_frame_done};
@@ -1176,7 +1180,9 @@ static void draw(void) {
     if (fade.x == 1) take_over();
     dt = 0;
   }
-  spring_step(&fade, OMEGA_FADE, dt), spring_step(&chrome, OMEGA, dt), spring_step(&tint, OMEGA, dt);
+  spring_step(&fade, OMEGA_FADE, dt); // blends pictures and moves nothing, so it would only pop when it is faster
+  dt *= opt_speed;
+  spring_step(&chrome, OMEGA, dt), spring_step(&tint, OMEGA, dt);
   for (int i = 0; i < n_spaces; i++) {
     Ws *ws = spaces[i];
     spring_step(&ws->s, OMEGA, dt), spring_step(&ws->hover, OMEGA_FADE, dt);
@@ -1473,7 +1479,7 @@ static void leave(View to, Ws *ws) {
     return;
   }
   if (taking_over) take_over();
-  anchor = ws, view = to, leaving = true;
+  anchor = ws, view = to, leaving = true, left_at = now();
   dragging = pressed = false, press_win = NULL, press_ws = NULL;
   chrome.to = 0, tint.to = to == VIEW_OVERVIEW;
   if (strcmp(ws->output, screen.name)) land(); // it lives on another monitor, so there is nothing here to land on
@@ -1999,6 +2005,8 @@ int main(int argc, char **argv) {
       opt_grid = !strcmp(argv[i + 1], "grid");
     else if (!strcmp(argv[i], "--double-tap"))
       opt_double_tap = atoi(argv[i + 1]) / 1000.0;
+    else if (!strcmp(argv[i], "--speed"))
+      opt_speed = fmax(10, atoi(argv[i + 1])) / 100.0;
     else if (!strcmp(argv[i], "--padding"))
       opt_padding = fmax(0, atoi(argv[i + 1]));
     else if (!strcmp(argv[i], "--corner"))
@@ -2008,8 +2016,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--labels")) // a list of numbers, titles and icons
       opt_numbers = strstr(argv[i + 1], "numbers"), opt_titles = strstr(argv[i + 1], "titles"), opt_icons = strstr(argv[i + 1], "icons");
     else
-      die("usage: overoverview [--layout vertical|grid] [--outside last|empty|stay] [--double-tap MS] [--padding PX] "
-          "[--labels numbers,titles,icons] [--corner PX] [--font NAME] | send toggle");
+      die("usage: overoverview [--layout vertical|grid] [--outside last|empty|stay] [--double-tap MS] [--speed PERCENT] "
+          "[--padding PX] [--labels numbers,titles,icons] [--corner PX] [--font NAME] | send toggle");
   }
   unlink(addr.sun_path);
   if (bind(control, (struct sockaddr *)&addr, sizeof addr) < 0) die("cannot open the control socket");

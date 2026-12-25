@@ -36,6 +36,10 @@
     "double_tap_ms": {
       "label": "Double-tap time (ms)",
       "description": "Toggling the overview twice within this time opens the map. 0 turns the double tap off."
+    },
+    "animation_speed": {
+      "label": "Animation speed",
+      "description": "How fast the map moves: 0.5 is half as fast, 2 is twice as fast"
     }
   },
   "notify": {
