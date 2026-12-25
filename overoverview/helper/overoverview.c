@@ -65,6 +65,7 @@ typedef struct {
   char id[64], name[64], output[64], focused_window[64];
   int index, windows;
   bool active, focused, scrolling, alive;
+  bool spare;  // empty and without a name of its own, like the one a dynamic list ends in
   double w, h; // logical size of its output
   Spring x, y, s, hover;
   Rect cell, row; // on the map: its share of the screen, and its tiles relative to the viewport's origin
@@ -137,7 +138,7 @@ typedef struct {
 static Outside opt_outside = OUTSIDE_LAST;
 static bool opt_grid; // otherwise one vertical column, like Umbriel's own workspaces
 static double opt_double_tap = 0.5, opt_padding = 16, opt_corner, opt_speed = 1;
-static bool opt_numbers = true, opt_titles = true, opt_icons = true;
+static bool opt_numbers = true, opt_titles = true, opt_icons = true, opt_edges = true;
 static const char *opt_font = "sans-serif";
 
 // Wayland
@@ -216,7 +217,8 @@ static char last_window[64], last_space[64];
 static struct {
   char window[64], ws[64];
   int slot;
-} pending;
+  double since;
+} pending; // a window that was dropped, and where it should turn up
 
 // Pointer
 static double px, py, press_x, press_y, grab_x, grab_y;
@@ -273,18 +275,26 @@ static int ipc_connect(void) {
   return fd;
 }
 
-// Runs one action and waits for its reply, so a sequence of actions applies in order. `fields` is raw JSON.
-static bool act(const char *action, const char *fields) {
-  char request[512], reply[1024];
-  int len = snprintf(request, sizeof request, "{\"cmd\":\"action\",\"action\":\"%s\"%s%s}\n", action, *fields ? "," : "", fields);
+// Sends one request and waits for the line that answers it.
+static bool ask(const char *request, char *reply, size_t size) {
   int fd = ipc_connect();
   if (fd < 0) return false;
   struct timeval timeout = {.tv_usec = 500000};
   setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
-  ssize_t got = write(fd, request, len) == len ? read(fd, reply, sizeof reply - 1) : -1;
+  size_t len = strlen(request), used = 0;
+  ssize_t got = write(fd, request, len) == (ssize_t)len;
+  while (got > 0 && !memchr(reply, '\n', used) && used + 1 < size)
+    if ((got = read(fd, reply + used, size - used - 1)) > 0) used += got;
   close(fd);
-  if (got <= 0) return false;
-  reply[got] = 0;
+  reply[used] = 0;
+  return used;
+}
+
+// Runs one action and waits for its reply, so a sequence of actions applies in order. `fields` is raw JSON.
+static bool act(const char *action, const char *fields) {
+  char request[512], reply[1024];
+  snprintf(request, sizeof request, "{\"cmd\":\"action\",\"action\":\"%s\"%s%s}\n", action, *fields ? "," : "", fields);
+  if (!ask(request, reply, sizeof reply)) return false;
   bool ok = !strncmp(reply, "{\"ok\"", 5);
   if (!ok) fprintf(stderr, "overoverview: %s: %s", action, reply);
   return ok;
@@ -536,6 +546,7 @@ static void parse_spaces(const cJSON *data) {
     ws->index = jnum(o, "index"), ws->windows = jnum(o, "window_count");
     ws->active = jb(o, "active"), ws->focused = jb(o, "focused");
     ws->scrolling = !strcmp(js(o, "layout"), "scrolling");
+    ws->spare = !jb(o, "occupied") && !jb(o, "named");
     ws->w = out->w, ws->h = out->h;
     ws->alive = true;
     next[n++] = ws;
@@ -1039,6 +1050,7 @@ static void draw_window(Win *w) {
 }
 
 static int column_centers(const Ws *ws, const Win *skip, double *centers, double *edges);
+static Ws *edge_at(double x, double y);
 
 // On the desktop a workspace is a screen with its wallpaper. On the map only its tiles are left.
 static void draw_space(const Ws *ws) {
@@ -1063,10 +1075,16 @@ static void draw_space(const Ws *ws) {
     if (wins[i]->ws == ws && !dragged(wins[i])) draw_window(wins[i]);
 }
 
-// Marks the gap between columns that a tiled window would drop into.
+// Marks the gap between columns that a tiled window would drop into, or the edge a new workspace would appear on.
 static void draw_drop_slot(void) {
-  const Ws *ws = hover_ws;
+  const Ws *ws = hover_ws, *edge = edge_at(px, py);
   double centers[256], edges[257];
+  if (edge) {
+    Rect c = edge->cell;
+    double w = edge->w * edge->s.x;
+    draw_rect((Rect){c.x + (c.w - w) / 2, c.y - opt_padding / 2 - 2, w, 4}, (Style){.color = col_accent, .radius = 2, .alpha = 1});
+    return;
+  }
   if (!ws || !ws->scrolling || press_win->floating) return;
   int n = column_centers(ws, press_win, centers, edges), slot = drop_slot(centers, n, (px - ws->x.x) / ws->s.x);
   Rect r = row_rect(ws, 0), line = {ws->x.x + edges[slot] * ws->s.x - 2, r.y + 6, 4, r.h - 12};
@@ -1195,6 +1213,8 @@ static void draw(void) {
   }
   for (int i = 0; i < n_wins; i++) {
     Win *w = wins[i];
+    // Stays where it was dropped until the compositor reports it on its new workspace, instead of setting off for home.
+    if (!strcmp(w->id, pending.window) && strcmp(w->ws_id, pending.ws) && t - pending.since < .3) continue;
     spring_step(&w->x, OMEGA, dt), spring_step(&w->y, OMEGA, dt), spring_step(&w->w, OMEGA, dt), spring_step(&w->h, OMEGA, dt);
     spring_step(&w->dx, OMEGA, dt), spring_step(&w->dy, OMEGA, dt), spring_step(&w->hover, OMEGA_FADE, dt);
   }
@@ -1562,22 +1582,67 @@ static int column_centers(const Ws *ws, const Win *skip, double *centers, double
   return n;
 }
 
+static void send_window(const Win *w, const Ws *to, int slot) {
+  copy_str(pending.window, sizeof pending.window, w->id);
+  copy_str(pending.ws, sizeof pending.ws, to->id);
+  pending.slot = slot, pending.since = now();
+  if (to == w->ws) return;
+  act_window("window-focus", w->id);
+  act_workspace("window-move-to-workspace", to);
+}
+
 static void drop_window(Win *w, Ws *to) {
   double centers[256], edges[257];
   int slot = drop_slot(centers, column_centers(to, w, centers, edges), (px - to->x.x) / to->s.x);
   put_window(w, win_rect(w)); // let go where it is; the next snapshot gives it somewhere to glide to
   if (w->floating && to == w->ws) return;
-  if (!w->floating) {
-    copy_str(pending.window, sizeof pending.window, w->id);
-    copy_str(pending.ws, sizeof pending.ws, to->id);
-    pending.slot = slot;
+  send_window(w, to, slot);
+  if (to == w->ws) finish_drop();
+}
+
+// The empty workspace a new one can be made from.
+static Ws *spare_ws(const char *output) {
+  for (int i = n_spaces - 1; i >= 0; i--)
+    if (spaces[i]->spare && !strcmp(spaces[i]->output, output)) return spaces[i];
+  return NULL;
+}
+
+// The workspace that a new one would come before, if the dragged window is held on the edge above it.
+static Ws *edge_at(double x, double y) {
+  if (!opt_edges || !dragging || !press_win) return NULL;
+  const Ws *from = press_win->ws;
+  for (int i = 0; i < n_spaces; i++) {
+    Rect c = spaces[i]->cell;
+    if (x < c.x || x >= c.x + c.w || fabs(y - (c.y - opt_padding / 2)) > opt_padding / 2 + fmin(12, c.h / 6)) continue;
+    bool beside = spaces[i] == from || (i && spaces[i - 1] == from && !strcmp(from->output, spaces[i]->output));
+    if (beside && from->windows == 1) return NULL; // it has that place to itself already
+    return spare_ws(spaces[i]->output) ? spaces[i] : NULL;
   }
-  if (to == w->ws) {
-    finish_drop();
-    return;
+  return NULL;
+}
+
+// How many places `ws` is below `other` right now, or 0 when one of them is gone.
+static int places_below(const char *ws, const char *other) {
+  static char reply[65536];
+  int at = 0, other_at = 0;
+  if (!ask("{\"cmd\":\"workspaces\"}\n", reply, sizeof reply)) return 0;
+  cJSON *root = cJSON_Parse(reply);
+  const cJSON *o;
+  cJSON_ArrayForEach(o, cJSON_GetObjectItem(root, "ok")) {
+    if (!strcmp(js(o, "id"), ws)) at = jnum(o, "index");
+    if (!strcmp(js(o, "id"), other)) other_at = jnum(o, "index");
   }
-  act_window("window-focus", w->id);
-  act_workspace("window-move-to-workspace", to);
+  cJSON_Delete(root);
+  return at && other_at ? at - other_at : 0;
+}
+
+// Umbriel cannot insert a workspace through its IPC. So the window goes to the empty one at the end, which then moves up
+// to the edge, one place at a time: the workspace the window came from can disappear on the way.
+static void drop_on_edge(Win *w, const Ws *below) {
+  const Ws *to = spare_ws(below->output);
+  put_window(w, win_rect(w));
+  send_window(w, to, 0);
+  for (int left = MAX_CELLS + 1, n; (n = places_below(to->id, below->id)) > 0 && n < left; left = n) act("workspace-move-up", "");
 }
 
 // The slot a dragged workspace is over: the cell whose center is nearest.
@@ -1641,7 +1706,7 @@ static void set_cursor(uint32_t shape) {
 static void update_hover(void) {
   Win *w = win_at(px, py);
   Ws *ws = ws_at(px, py);
-  hover_win = dragging ? NULL : w, hover_ws = ws ? ws : w ? w->ws : NULL;
+  hover_win = dragging ? NULL : w, hover_ws = edge_at(px, py) ? NULL : ws ? ws : w ? w->ws : NULL;
   for (int i = 0; i < n_wins; i++) wins[i]->hover.to = wins[i] == hover_win;
   for (int i = 0; i < n_spaces; i++) spaces[i]->hover.to = spaces[i] == hover_ws && (dragging ? press_win != NULL : !hover_win);
   set_cursor(dragging ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING
@@ -1677,8 +1742,10 @@ static void pointer_button(uint32_t button, bool down) {
   Win *w = press_win;
   Ws *ws = press_ws;
   if (dragging) {
-    Ws *to = ws_at(px, py);
-    if (w && to)
+    Ws *to = ws_at(px, py), *edge = edge_at(px, py);
+    if (edge)
+      drop_on_edge(w, edge);
+    else if (w && to)
       drop_window(w, to);
     else if (w) // dropped on nothing: glides home
       put_window(w, win_rect(w));
@@ -2009,6 +2076,8 @@ int main(int argc, char **argv) {
       opt_speed = fmax(10, atoi(argv[i + 1])) / 100.0;
     else if (!strcmp(argv[i], "--padding"))
       opt_padding = fmax(0, atoi(argv[i + 1]));
+    else if (!strcmp(argv[i], "--edges"))
+      opt_edges = !strcmp(argv[i + 1], "new");
     else if (!strcmp(argv[i], "--corner"))
       opt_corner = fmax(0, atoi(argv[i + 1]));
     else if (!strcmp(argv[i], "--font"))
@@ -2017,7 +2086,7 @@ int main(int argc, char **argv) {
       opt_numbers = strstr(argv[i + 1], "numbers"), opt_titles = strstr(argv[i + 1], "titles"), opt_icons = strstr(argv[i + 1], "icons");
     else
       die("usage: overoverview [--layout vertical|grid] [--outside last|empty|stay] [--double-tap MS] [--speed PERCENT] "
-          "[--padding PX] [--labels numbers,titles,icons] [--corner PX] [--font NAME] | send toggle");
+          "[--padding PX] [--edges new|off] [--labels numbers,titles,icons] [--corner PX] [--font NAME] | send toggle");
   }
   unlink(addr.sun_path);
   if (bind(control, (struct sockaddr *)&addr, sizeof addr) < 0) die("cannot open the control socket");

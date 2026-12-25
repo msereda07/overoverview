@@ -59,7 +59,7 @@ end
 local corner = noctalia.getSetting("shell.screen_corners.enabled") and noctalia.getSetting("shell.screen_corners.size") or 0
 
 local command = string.format(
-  "exec sh %s %s --layout %s --outside %s --double-tap %d --speed %d --padding %d --labels %s --corner %d --font %s 2>&1",
+  "exec sh %s %s --layout %s --outside %s --double-tap %d --speed %d --padding %d --edges %s --labels %s --corner %d --font %s 2>&1",
   quote(dir .. "/scripts/run"),
   quote(data),
   quote(noctalia.getConfig("layout")),
@@ -67,6 +67,7 @@ local command = string.format(
   noctalia.getConfig("double_tap_ms"),
   math.floor(noctalia.getConfig("animation_speed") * 100 + 0.5),
   noctalia.getConfig("padding"),
+  noctalia.getConfig("edge_workspace") and "new" or "off",
   quote(table.concat(labels, ",")),
   corner,
   quote(noctalia.getSetting("shell.font_family") or "sans-serif")

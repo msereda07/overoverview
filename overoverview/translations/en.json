@@ -33,6 +33,10 @@
         "stay": "Nothing"
       }
     },
+    "edge_workspace": {
+      "label": "New workspace on edges",
+      "description": "Dropping a window on the edge between two workspaces creates a workspace there"
+    },
     "double_tap_ms": {
       "label": "Double-tap time (ms)",
       "description": "Toggling the overview twice within this time opens the map. 0 turns the double tap off."

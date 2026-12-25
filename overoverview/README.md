@@ -11,6 +11,7 @@ has an outline.
 | Click a window | zooms in on it |
 | Click a workspace's number, or an empty workspace | zooms in on that workspace |
 | Drag a window | moves it, within a workspace or to another one |
+| Drag a window onto the edge between two workspaces | puts it on a new workspace there |
 | Drag the empty space beside a row, or its number | moves the whole workspace |
 | Click outside the windows, or press Esc | goes back to the last app |
 | Tap Super once | goes back to the overview |
@@ -44,6 +45,7 @@ To open the map from a key of its own, bind `spawn noctalia msg plugin msereda07
 | `show_titles` | `true` | window titles on the tiles |
 | `show_icons` | `true` | app icons on the tiles |
 | `outside_click` | `last` | `last`: back to the last app. `empty`: to an empty workspace. `stay`: nothing |
+| `edge_workspace` | `true` | dropping a window on the edge between two workspaces creates one there |
 | `double_tap_ms` | `500` | the longest pause between the two taps; `0` turns the double tap off |
 | `animation_speed` | `1.0` | how fast the map moves, from `0.25` to `4.0`: `0.5` is half as fast, `2.0` twice as fast |
 
@@ -52,6 +54,7 @@ To open the map from a key of its own, bind `spawn noctalia msg plugin msereda07
 - Umbriel streams windows without their transparency, so translucent windows look solid on the map.
 - The zoom assumes Umbriel's vertical workspace axis.
 - A workspace dragged to another monitor lands where Umbriel puts it.
+- A new workspace on an edge needs Umbriel's dynamic workspaces, or an empty one to move there.
 - The map shows on one monitor at a time.
 
 `make -C helper test` checks the layout maths. The renderer's build log is in the plugin's data folder, `build.log`.
