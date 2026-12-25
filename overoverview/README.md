@@ -44,7 +44,7 @@ To open the map from a key of its own, bind `spawn noctalia msg plugin msereda07
 | `show_titles` | `true` | window titles on the tiles |
 | `show_icons` | `true` | app icons on the tiles |
 | `outside_click` | `last` | `last`: back to the last app. `empty`: to an empty workspace. `stay`: nothing |
-| `double_tap_ms` | `350` | the longest pause between the two taps; `0` turns the double tap off |
+| `double_tap_ms` | `500` | the longest pause between the two taps; `0` turns the double tap off |
 
 ## Limits
 

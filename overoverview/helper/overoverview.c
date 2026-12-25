@@ -134,7 +134,7 @@ typedef struct {
 // Options
 static Outside opt_outside = OUTSIDE_LAST;
 static bool opt_grid; // otherwise one vertical column, like Umbriel's own workspaces
-static double opt_double_tap = 0.35, opt_padding = 16, opt_corner;
+static double opt_double_tap = 0.5, opt_padding = 16, opt_corner;
 static bool opt_numbers = true, opt_titles = true, opt_icons = true;
 static const char *opt_font = "sans-serif";
 
@@ -168,7 +168,7 @@ static bool shown, configured, above_all, raise_bar, restack_bar;
 static struct zwlr_layer_surface_v1 *layer_surface;
 static struct wp_viewport *viewport;
 static struct wl_egl_window *egl_window;
-static struct wl_callback *frame_callback;
+static struct wl_callback *frame_callback, *unmapping;
 static EGLSurface egl_surface;
 static int sw, sh; // logical size
 static Out screen; // the output it is on
@@ -207,8 +207,9 @@ static Spring chrome; // from the desktop's arrangement (0) to the map's (1)
 static Spring tint;   // from the bare desktop (0) to the overview's dimmed background (1)
 static double last_draw, first_drawn, first_draw_deadline, warm_until;
 static double overview_zoom = 0.5;
-static bool overview_open, overview_known;
+static bool overview_open, overview_known, overview_awaited; // awaited: a change of ours that is not reported yet
 static double overview_changed_at, overview_from; // when the overview last turned around, and from what progress
+static double first_tap; // when the overview was toggled in a way that could begin a double tap, or 0
 static char last_window[64], last_space[64];
 static struct {
   char window[64], ws[64];
@@ -287,9 +288,12 @@ static bool act(const char *action, const char *fields) {
   return ok;
 }
 
-// Notes the change itself, so that the event about it is not taken for a tap.
+// Notes the change itself, so that the events about it are not taken for taps.
 static void set_overview(bool open) {
-  if (act(open ? "overview-open" : "overview-close", "")) overview_turned(open);
+  bool change = open != overview_open;
+  if (!act(open ? "overview-open" : "overview-close", "")) return;
+  overview_awaited |= change;
+  overview_turned(open);
 }
 
 static void act_window(const char *action, const char *id) {
@@ -1319,8 +1323,16 @@ static void open_canvas(void) {
   request_draw();
 }
 
+static void on_unmapped(void *data, struct wl_callback *cb, uint32_t time) {
+  (void)data, (void)time;
+  wl_callback_destroy(cb);
+  unmapping = NULL;
+}
+static const struct wl_callback_listener unmapped_listener = {.done = on_unmapped};
+
 static void on_layer_configure(void *data, struct zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h) {
   (void)data;
+  if (unmapping) return; // sent before the compositor hid the surface, which made it forget this serial
   zwlr_layer_surface_v1_ack_configure(ls, serial);
   if (!w || !h) return;
   bool resized = sw != (int)w || sh != (int)h;
@@ -1405,16 +1417,28 @@ static void stack_for(const Ws *ws) {
 
 static void show(void) {
   Ws *ws = active_ws();
-  if (shown || !ws || !open_surface(ws->output)) return;
+  if (!ws || (shown && !leaving)) return;
+  if (shown && (fade.to == 0 || strcmp(ws->output, screen.name))) hide(); // as good as gone, so start over
+  bool again = shown;
+  if (!again && !open_surface(ws->output)) return;
   anchor = ws, view = VIEW_MAP, shown = true;
-  leaving = drawn = taking_over = dragging = pressed = false;
+  leaving = dragging = pressed = false;
   hover_win = press_win = NULL, hover_ws = press_ws = NULL;
   *pending.window = 0;
   copy_str(last_window, sizeof last_window, ws->focused_window);
   copy_str(last_space, sizeof last_space, ws->id);
   capture_all(true);
   stack_for(ws);
+  wl_surface_set_input_region(surface, NULL);
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer_surface, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
+  if (again) { // turns around on its way out
+    chrome.to = tint.to = 1;
+    relayout();
+    request_draw();
+    if (overview_open) set_overview(false);
+    return;
+  }
+  drawn = taking_over = false;
   first_draw_deadline = now() + .15;
   set_overview(true); // zooming out starts there, and goes on from there
   open_canvas();
@@ -1433,6 +1457,9 @@ static void hide(void) {
   stack_for(NULL);
   wl_surface_attach(surface, NULL, 0, 0);
   wl_surface_commit(surface);
+  if (unmapping) wl_callback_destroy(unmapping);
+  unmapping = wl_display_sync(display);
+  wl_callback_add_listener(unmapping, &unmapped_listener, NULL);
   arm_surface();
   if (restack_bar) ask_shell("restack");
   restack_bar = false;
@@ -1500,13 +1527,10 @@ static void click_outside(void) {
 }
 
 static void toggle(void) {
-  if (!shown) {
+  if (!shown || leaving)
     show();
-  } else if (leaving) { // changed your mind on the way in
-    hide();
-  } else {
+  else
     go_back();
-  }
 }
 
 // -: drag and drop
@@ -1866,11 +1890,22 @@ static void read_config(void) {
 // -: events
 
 static void on_overview(bool open) {
-  double t = now(), since = t - overview_changed_at;
+  double t = now();
   bool first = !overview_known;
+  if (overview_awaited) {
+    overview_awaited = open != overview_open; // until the last of them is in
+    return;
+  }
   if (!first && open == overview_open) return;
   overview_turned(open);
   if (first) return;
+  bool second = t - first_tap < opt_double_tap;
+  first_tap = second || (shown && !leaving) ? 0 : t; // on the open map a tap only takes a step back
+  if (second) {
+    show();
+    return;
+  }
+  if (shown && leaving && view == VIEW_DESKTOP && fade.to == 0) hide(); // landed, and only fading
   if (shown) {
     if (!drawn) return;
     if (open)
@@ -1879,12 +1914,15 @@ static void on_overview(bool open) {
       leave(VIEW_DESKTOP, active_ws());
     return;
   }
-  if (since < opt_double_tap) {
-    show();
-    return;
-  }
   warm = true, warm_until = open ? INFINITY : t + opt_double_tap;
   capture_all(true);
+}
+
+// The overview also closes when a window in it is clicked, and says nothing about why. But then the focus moves with it,
+// so what looked like a second tap was none.
+static bool was_a_click(void) {
+  const Ws *ws = active_ws();
+  return shown && (!drawn || taking_over) && ws && (strcmp(ws->id, last_space) || strcmp(ws->focused_window, last_window));
 }
 
 static void on_ipc_line(const char *line) {
@@ -1913,6 +1951,7 @@ static void on_ipc_line(const char *line) {
   cJSON_Delete(root);
   link_windows();
   if (*pending.window) finish_drop();
+  if (was_a_click()) hide();
   if (shown) {
     for (int i = 0; !leaving && i < n_spaces; i++) // dropping a window can bring up a workspace with a fullscreen one
       if (spaces[i]->active && !strcmp(spaces[i]->output, screen.name)) stack_for(spaces[i]);
