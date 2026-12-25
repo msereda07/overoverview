@@ -1,0 +1,19 @@
+#!/bin/sh
+# run DATA_DIR [renderer options]: builds the renderer when its sources or the system changed, then becomes it.
+set -eu
+data=${1:?}
+shift
+helper=$(cd "$(dirname "$0")/../helper" && pwd -P)
+# A NixOS upgrade counts as a change: the graphics driver has to match the libraries the renderer was built with.
+hash=$(cat "$helper"/*.c "$helper"/*.h "$helper"/*.nix "$helper/Makefile" "$helper"/protocols/* /run/current-system/nixos-version 2>/dev/null | sha256sum)
+
+if [ "$(cat "$data/helper.hash" 2>/dev/null)" != "$hash" ] || [ ! -x "$data/helper/bin/overoverview" ]; then
+  echo building
+  if command -v nix-build >/dev/null; then
+    nix-build "$helper" -o "$data/helper" >"$data/build.log" 2>&1
+  else
+    make -C "$helper" OUT="$data/helper/bin" >"$data/build.log" 2>&1
+  fi || { echo "fatal: it could not be built, see $data/build.log"; exit 1; }
+  echo "$hash" >"$data/helper.hash"
+fi
+exec "$data/helper/bin/overoverview" "$@"

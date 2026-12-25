@@ -1,0 +1,78 @@
+id = "msereda07/overoverview"
+name = "OverOverview"
+version = "1.1.0"
+plugin_api = 25
+author = "msereda07"
+license = "MIT"
+icon = "map-2"
+description = "A live map of every Umbriel workspace: double-tap Super to zoom out past the overview, click a window to zoom in, and drag windows or whole workspaces."
+tags = ["service", "umbriel", "overview", "workspaces", "windows"]
+dependencies = ["nix-build or make, cc, pkg-config, wayland-scanner"]
+
+[[setting]]
+key = "layout"
+type = "select"
+label_key = "settings.layout.label"
+description_key = "settings.layout.description"
+default = "vertical"
+options = [
+  { value = "vertical", label_key = "settings.layout.options.vertical" },
+  { value = "grid", label_key = "settings.layout.options.grid" },
+]
+
+[[setting]]
+key = "padding"
+type = "int"
+label_key = "settings.padding.label"
+description_key = "settings.padding.description"
+default = 16
+min = 0
+max = 64
+step = 2
+
+[[setting]]
+key = "show_numbers"
+type = "bool"
+label_key = "settings.show_numbers.label"
+description_key = "settings.show_numbers.description"
+default = true
+
+[[setting]]
+key = "show_titles"
+type = "bool"
+label_key = "settings.show_titles.label"
+description_key = "settings.show_titles.description"
+default = true
+
+[[setting]]
+key = "show_icons"
+type = "bool"
+label_key = "settings.show_icons.label"
+description_key = "settings.show_icons.description"
+default = true
+
+[[setting]]
+key = "outside_click"
+type = "select"
+label_key = "settings.outside_click.label"
+description_key = "settings.outside_click.description"
+default = "last"
+options = [
+  { value = "last", label_key = "settings.outside_click.options.last" },
+  { value = "empty", label_key = "settings.outside_click.options.empty" },
+  { value = "stay", label_key = "settings.outside_click.options.stay" },
+]
+
+[[setting]]
+key = "double_tap_ms"
+type = "int"
+label_key = "settings.double_tap_ms.label"
+description_key = "settings.double_tap_ms.description"
+default = 350
+min = 0
+max = 1000
+step = 50
+
+[[service]]
+id = "service"
+entry = "service.luau"

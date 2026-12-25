@@ -1,0 +1,45 @@
+{
+  "settings": {
+    "layout": {
+      "label": "Layout",
+      "description": "How the map arranges workspaces",
+      "options": {
+        "vertical": "One vertical column",
+        "grid": "Grid (larger previews)"
+      }
+    },
+    "padding": {
+      "label": "Padding (px)",
+      "description": "Space between tiles, sideways and between workspaces"
+    },
+    "show_numbers": {
+      "label": "Workspace numbers",
+      "description": "Show each workspace's number or name beside its tiles"
+    },
+    "show_titles": {
+      "label": "Window titles",
+      "description": "Show each window's title along the bottom of its tile"
+    },
+    "show_icons": {
+      "label": "Window icons",
+      "description": "Show each window's app icon along the bottom of its tile"
+    },
+    "outside_click": {
+      "label": "Click outside",
+      "description": "What clicking the empty space around the workspaces does",
+      "options": {
+        "last": "Return to the last app",
+        "empty": "Go to an empty workspace",
+        "stay": "Nothing"
+      }
+    },
+    "double_tap_ms": {
+      "label": "Double-tap time (ms)",
+      "description": "Toggling the overview twice within this time opens the map. 0 turns the double tap off."
+    }
+  },
+  "notify": {
+    "building": "Building the renderer. This happens once and takes a moment.",
+    "failed": "The renderer stopped"
+  }
+}
