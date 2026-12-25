@@ -821,7 +821,9 @@ static const struct umbriel_capture_scale_v1_listener scale_listener = {.closed 
 
 // Streams a window at `factor` of its size, or changes the size of a running stream.
 static void capture_start(Cap *c, double factor) {
-  if (!source_manager || !copy_manager || !*c->id) return;
+  // Umbriel announces a window before it is mapped, and hangs up on whoever asks for its picture that early. Once it lists
+  // the window among the others, it is safe.
+  if (!source_manager || !copy_manager || !find_win(c->id)) return;
   if (c->scale) {
     umbriel_capture_scale_v1_set_scale(c->scale, wl_fixed_from_double(factor));
   } else if (scale_manager) {
@@ -868,10 +870,16 @@ static void on_toplevel_identifier(void *data, struct ext_foreign_toplevel_handl
   Cap *c = data;
   copy_str(c->id, sizeof c->id, id);
 }
+// Starts on the windows that opened while the overview or the map is up.
+static void capture_new(void) {
+  Cap *c;
+  if (!shown && !warm) return;
+  wl_list_for_each(c, &caps, link) if (!c->session) capture_start(c, overview_zoom);
+}
+
 static void on_toplevel_done(void *data, struct ext_foreign_toplevel_handle_v1 *h) {
-  (void)h;
-  Cap *c = data;
-  if (!c->session && (shown || warm)) capture_start(c, overview_zoom); // opened while the map is up
+  (void)data, (void)h;
+  capture_new(); // when the list of windows was faster than this
 }
 static void ignore_toplevel_str(void *d, struct ext_foreign_toplevel_handle_v1 *h, const char *s) { (void)d, (void)h, (void)s; }
 static const struct ext_foreign_toplevel_handle_v1_listener toplevel_listener = {
@@ -2020,6 +2028,7 @@ static void on_ipc_line(const char *line) {
     if (!(dragging && !press_win)) parse_spaces(data);
   } else if (!strcmp(event, "windows")) {
     parse_windows(data);
+    capture_new();
   }
   cJSON_Delete(root);
   link_windows();
@@ -2163,6 +2172,9 @@ int main(int argc, char **argv) {
       if (!shown) capture_all(false);
     }
   }
+  // Umbriel hung up. When it is still there, for example because a window closed at just the wrong moment, start over.
   unlink(addr.sun_path);
-  return 0;
+  sleep(1);
+  execv("/proc/self/exe", argv);
+  return 1;
 }

@@ -76,6 +76,7 @@ noctalia.runStream(command, function(line: string)
   local app, id = string.match(line, "^icon (%d+) (.+)")
   if line == "ready" then
     ready = true
+    table.clear(sent) -- it may have started over
     update()
   elseif line == "restack" or line == "raise" then
     restack(line == "raise")
