@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+![Two workspaces of app windows that spell the name: large windows for Over, smaller ones for Overview](assets/header.webp)
 
 # OverOverview
 
