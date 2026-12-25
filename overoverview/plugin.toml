@@ -1,13 +1,13 @@
 id = "msereda07/overoverview"
 name = "OverOverview"
 version = "1.3.1"
-plugin_api = 25
+plugin_api = 26
 author = "msereda07"
 license = "MIT"
 icon = "map-2"
-description = "A live map of every Umbriel workspace: double-tap Super to zoom out past the overview, click a window to zoom in, and drag windows or whole workspaces."
-tags = ["service", "umbriel", "overview", "workspaces", "windows"]
-dependencies = ["nix-build or make, cc, pkg-config, wayland-scanner"]
+description = "Live map of every Umbriel workspace: double-tap Super to open it, click a window to zoom in, drag to rearrange."
+tags = ["service", "umbriel", "desktop", "productivity"]
+dependencies = ["umbriel", "make", "cc", "pkg-config", "wayland-scanner"]
 
 [[setting]]
 key = "layout"
