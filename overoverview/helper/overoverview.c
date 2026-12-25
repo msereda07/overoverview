@@ -1905,7 +1905,7 @@ static void on_overview(bool open) {
     show();
     return;
   }
-  if (shown && leaving && view == VIEW_DESKTOP && fade.to == 0) hide(); // landed, and only fading
+  if (shown && leaving && fade.to == 0) hide(); // landed, and only fading: the blur is off, so it cannot go on from here
   if (shown) {
     if (!drawn) return;
     if (open)
